@@ -47,12 +47,12 @@ def run_scan_tool(nm, note=""):
         print("[{}] failed:".format(nm)); print(traceback.format_exc())
     finally:
         _ScanDraw.off_all()                 # never leave a tool's drawing on
-        _MIRROR_HIDE[0] = False; sc.doc.Views.Redraw()
+        sc.doc.Views.Redraw()
         _ESC[0] = False                     # an Esc inside the tool ends the tool, not the plugin
 
 
-SURFACE_TOOLS = (("Fillet", "Fillet"), ("NPatch", "NPatch"), ("GlobalMatch", "GlobalMatch"),
-                 ("RebuildAll", "RebuildAll"), ("ForceMirror", "ForceMirror"))
+SURFACE_TOOLS = (("Fillet", "Fillet"), ("NPatch", "NPatch"), ("RestoreAllUVN", "RestoreAllUVN"),
+                 ("ForceMirror", "ForceMirror"))
 
 
 def post_surface_tool(name):

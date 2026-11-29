@@ -24,3 +24,10 @@ Additional terms (GPL-3.0, section 7):
    at start (LEGAL_LINE: author, 3dPARTdesign, GPL-3.0, no warranty).
    A modified version must keep showing that line, adding its own name
    and authors beside it.
+
+Logos and press images (the press/ folder):
+   (C) 2026 Marcin Bartoszewski, 3dPARTdesign. They are not covered by
+   the GPL; their use is described in press/README.md. They use the font
+   Space Grotesk by Florian Karsten
+   (https://github.com/floriankarsten/space-grotesk), (C) 2020 The Space
+   Grotesk Project Authors, SIL Open Font License 1.1.

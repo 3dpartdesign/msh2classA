@@ -307,11 +307,6 @@ def _cache_for(path, geos, layer_path, from_cache):
     return write_cache(path, geos, layer_path)
 
 
-def _all_ids():
-    s_ = ro.ObjectEnumeratorSettings(); s_.HiddenObjects = True; s_.LockedObjects = True
-    return set(o.Id for o in sc.doc.Objects.GetObjectList(s_))
-
-
 _PLY_FMT = {"char": "b", "int8": "b", "uchar": "B", "uint8": "B", "short": "h", "int16": "h",
             "ushort": "H", "uint16": "H", "int": "i", "int32": "i", "uint": "I", "uint32": "I",
             "float": "f", "float32": "f", "double": "d", "float64": "d"}
@@ -945,8 +940,6 @@ def tip_off():
     except Exception: pass
 
 
-scan_get = click_get                             # the old name
-
 
 # The GetPoint now waiting for a mesh-tool click: its plane is made again
 # whenever the view changes, HOWEVER it changes - wheel, Ctrl / Shift + right
@@ -1117,25 +1110,6 @@ def _on_each_other(a_, d0, cand, want):
     if msg not in _SAID:
         _SAID.add(msg); print(msg)
     return best
-
-
-def ray_on_scans(view, P, insts):
-    """Ray from the eye through P (a point Rhino reports on the cursor line)
-    -> (hit, object) on the front-most visible mesh. Blocks: ray in the
-    block's own coordinates (no mesh copies); plain meshes: as they are."""
-    try:
-        vp = view.ActiveViewport
-        big = 10.0 * max(1.0, vp.CameraLocation.DistanceTo(P)) + 1e6
-        if vp.IsPerspectiveProjection:
-            a_ = rg.Point3d(vp.CameraLocation); d0 = P - a_
-            if d0 * vp.CameraDirection < 0: d0 = -d0          # P behind the eye: same line
-        else:
-            d0 = rg.Vector3d(vp.CameraDirection); d0.Unitize()
-            a_ = P - d0 * big
-        if d0.Length < 1e-12: return None
-    except Exception:
-        return None
-    return ray_hit_scans(a_, d0, insts)
 
 
 def ray_hit_scans(a_, d0, insts):
@@ -1542,7 +1516,7 @@ def _scan_center(axis, insts):
         else:
             o_sym = add_sym_option(gp)
         gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-        res = scan_get(gp)                              # see CLICK_UP, CLICK_PLANE
+        res = click_get(gp)                              # see CLICK_UP, CLICK_PLANE
         if res == Rhino.Input.GetResult.Option:
             oi = gp.Option().Index
             if oi == o_scale:                           # = Enter (Center done), then MeshScale
@@ -2956,7 +2930,7 @@ def _scan_autoalign(insts, by, bodies, stay, moving_names, mem):
         o_sph = gp.AddOptionToggle("ShowSpheres", ric.OptionToggle(drw.sph_on, "Off", "On"))
         o_scl = gp.AddOptionToggle("Scale", ric.OptionToggle(st["scale"], "Off", "On"))
         gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-        res = scan_get(gp)
+        res = click_get(gp)
         if res == Rhino.Input.GetResult.Option:
             oi = gp.Option().Index
             if oi == o_scl:
@@ -3202,7 +3176,7 @@ def _scan_floor(axis, insts):
         o_sym = add_sym_option(gp, ("YZ", "XZ"))
         o_undo = gp.AddOption("UndoPt") if pts else -99
         gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-        res = scan_get(gp)
+        res = click_get(gp)
         if res == Rhino.Input.GetResult.Option:
             if gp.Option().Index == o_sym:
                 axis = set_sym_from_option(gp, ("YZ", "XZ"))
@@ -3243,7 +3217,7 @@ def _scan_floor(axis, insts):
     gp.SetCommandPrompt("Floor: click the point that becomes front/back 0 <Enter = keep front/back, Esc = cancel "
                         "Floor, nothing changes>")
     gp.AcceptNothing(True); gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-    res0 = scan_get(gp)
+    res0 = click_get(gp)
     if res0 == Rhino.Input.GetResult.Cancel:
         print("[Floor] cancelled (Esc) - nothing changed"); return
     if is_click(res0):
@@ -3345,11 +3319,53 @@ def _setup_record(st, o):
     return st.get(obj_src(o))
 
 
+SETUP_ACTIVE_KEY = "msh2classA_setup_active"   # doc string: the setup the scan/meshes are in now
+PATCH_SETUP_KEY = "msh2classA_setup"           # user text on a patch: the setup it was made in
+
+
+def active_setup():
+    """The scan/mesh setup applied / saved last (kept in the .3dm, so also after
+    a restart of Rhino). None: no setup used yet."""
+    try:
+        v = sc.doc.Strings.GetValue(SETUP_ACTIVE_KEY)
+        if v: return v
+    except Exception:
+        pass
+    return sc.sticky.get("M2CA_setup")
+
+
+def set_active_setup(name):
+    sc.sticky["M2CA_setup"] = name
+    try: sc.doc.Strings.SetString(SETUP_ACTIVE_KEY, name)
+    except Exception: pass
+
+
+def tag_new_patch(oid, setup=True):
+    """THE marks of every new patch: the data stamp (format + version) and -
+    unless it took them from its neighbour (Fillet / NPatch) - the setup."""
+    stamp_patch(oid)
+    if setup: tag_patch_setup(oid)
+
+
+def tag_patch_setup(oid):
+    """A new patch remembers the setup it was made in (the scan/mesh under it
+    was in THAT place). No setup used: no tag."""
+    name = active_setup()
+    if not name: return
+    try: rs.SetUserText(oid, PATCH_SETUP_KEY, name)
+    except Exception: pass
+
+
+def patch_setup(oid):
+    try: return rs.GetUserText(oid, PATCH_SETUP_KEY) or None
+    except Exception: return None
+
+
 def save_setup_prompt(insts, what):
     if insts and not any(isinstance(o, ro.InstanceObject) for o in insts):
         print("  (plain scans/meshes carry their position in the scan/mesh itself - setups are for scan/mesh blocks only)")
         return
-    dflt = sc.sticky.get("M2CA_setup", "front")
+    dflt = active_setup() or "front"
     gs = ric.GetString()
     gs.SetCommandPrompt("{} done. Remember these scan/mesh positions under a NAME (e.g. front, rear) to bring them back "
                         "later with MeshSetup - type a name + Enter, Enter alone = '{}'".format(what, dflt))
@@ -3362,10 +3378,10 @@ def save_setup_prompt(insts, what):
         name = (gs.StringResult() or "").strip() or dflt
     else:                                          # DontSave / Esc
         print("  positions not saved as a setup (the scans/meshes stay where they are)"); return
-    sc.sticky["M2CA_setup"] = name
+    set_active_setup(name)
     data = _read_setups()
     st = {"_saved": time.time(), "_units": doc_unit_name(), "_mm_per_unit": _mm_per_unit(),
-          "_format": "msh2classA-setup/1"}
+          "_format": "msh2classA-setup/1", "_version": VERSION}
     fr_ = frame_get()
     if fr_: st["_frame"] = fr_                     # what Center / Floor set (MeshSetup brings it back)
     mk = markers_get()
@@ -3446,7 +3462,7 @@ def scan_setup():
         print("  [INFO] setup '{}' has no Center / Floor marks (older, or saved by Blender / FreeCAD): the "
               "scans/meshes count as NOT centred now - Align will not guard them".format(choice))
     missing = [o.InstanceDefinition.Name for o in missing] if ref is None else []
-    sc.sticky["M2CA_setup"] = choice
+    set_active_setup(choice)
     sc.doc.Views.Redraw()
     print("[Setup] '{}' applied to {} scan(s)/mesh(es){}".format(choice, n,
           "" if not missing else "; not in this setup (left as they are): " + ", ".join(missing)))
@@ -3457,7 +3473,6 @@ MIRROR_PT_SIZE = 2                         # pixels
 MIRROR_PT_MAX = 400000                     # points drawn per scan at most (big scans: every n-th vertex)
 MIRROR_PT_LIFT = 0.003                     # (only if MIRROR_PT_ON_TOP is False)
 MIRROR_PT_ON_TOP = True                    # mirror points always visible (not hidden by the scan); MirrorPreview = on/off
-_MIRROR_HIDE = [False]                     # (kept for old callers; the point mirror is never hidden)
 _LOCAL_CLOUD = {}
 
 

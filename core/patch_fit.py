@@ -107,7 +107,20 @@ class Cont(object):
         self.beta = [0.0, 0.0]
         self.gam = [0.0, 0.0]
         self.a_fixed = False
-        self.flow = [False, False]  # end t=0/1: no shear -> outline continues the neighbour's
+        # EdgContUV of the ends t=0 / t=1 (flow_levels): 0 = the outline may kink there (G0UV),
+        # 1 = no shear: it goes on in the neighbour's direction (G1UV), 2 = and bends like it (G2UV)
+        self.flow = [0, 0]
+
+
+def flow_levels(at_end, seam_level, want):
+    """THE EdgContUV of a side matched to a neighbour, for its ends t=0 / t=1
+    (Cont.flow). Only an end that sits on the END of the neighbour's edge has
+    an outline to go on with; never above the seam's own level (the N part of
+    the outline is the seam's G - EdgContUV is the part in the surface).
+    want: 0..2, or (want at t=0, want at t=1). -> [level t=0, level t=1]."""
+    if not isinstance(want, (list, tuple)):
+        want = (want, want)
+    return [min(int(w), int(seam_level)) if at else 0 for at, w in zip(at_end, want)]
 
 
 class FitProblem(object):
@@ -306,15 +319,15 @@ def run_fit_joint(prob, data_fn, iters=8, log=None):
                     L.add_coupled(cf2, scal2, rhs2, W_G2)
             if c.ia is not None:
                 L.add_scalar_reg(c.ia, c.a, 1e-6)
-            fl = getattr(c, "flow", [False, False])
-            if c.ibeta is not None:
+            fl = [int(x) for x in getattr(c, "flow", [0, 0])]
+            if c.ibeta is not None:                       # G1UV: no shear at that end (beta = 0)
                 for e_ in (0, 1):
-                    L.add_scalar_reg(c.ibeta + e_, 0.0, W_G1 if fl[e_] else 1e-6)
+                    L.add_scalar_reg(c.ibeta + e_, 0.0, W_G1 if fl[e_] >= 1 else 1e-6)
             if c.ib is not None:
                 L.add_scalar_reg(c.ib, c.b, 1e-8)
-            if c.igam is not None:
+            if c.igam is not None:                        # G2UV: no 2nd-order shear either (gamma = 0)
                 for e_ in (0, 1):
-                    L.add_scalar_reg(c.igam + e_, 0.0, W_G2 if fl[e_] else 1e-8)
+                    L.add_scalar_reg(c.igam + e_, 0.0, W_G2 if fl[e_] >= 2 else 1e-8)
         for i in range(ncv):
             L.add([(i, 1.0)], prob.P0[i], prob.w_reg)
         if prob.anchor and data:

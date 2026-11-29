@@ -1,10 +1,11 @@
 """Rules of the code, checked on the sources (not on Rhino):
   1  GetPoint.Get is called ONLY in tracked_get (all clicks go through click_get)
   2  GetPoint.Constrain is called ONLY by the click plane (view_constrain / _reconstrain)
-  3  every function that makes a GetPoint gets its click with click_get / scan_get (or the Fine
+  3  every function that makes a GetPoint gets its click with click_get (or the Fine
      drag with tracked_get after view_constrain)
   4  no point ON a mesh from Rhino's GetPoint: gp.Point() / e.Point only as the cursor ray's input
   5  the ray under the cursor is made ONLY by cursor_ray (no other GetFrustumLine)
+  6  a view button (Legend, CV pts, Labels ...) has ONE default: VIEW_BTN through view_default
     python tests/test_rules.py
 See DEVNOTES.md."""
 import ast, glob, os, sys
@@ -49,7 +50,7 @@ for path in sorted(glob.glob(os.path.join(ROOT, "rhino", "*.py"))):
         made = any(c.func.attr == "GetPoint" for c in calls(f))
         if not made: continue
         used = set(c.func.id for c in ast.walk(f) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name))
-        if not used & {"click_get", "scan_get", "tracked_get"}:
+        if not used & {"click_get", "tracked_get"}:
             bad.append("%s:%d %s(): makes a GetPoint but does not click with click_get" % (name, f.lineno, f.name))
         if "tracked_get" in used and "view_constrain" not in used and f.name != "click_get":
             bad.append("%s:%d %s(): tracked_get without view_constrain" % (name, f.lineno, f.name))
@@ -58,6 +59,21 @@ for path in sorted(glob.glob(os.path.join(ROOT, "rhino", "*.py"))):
             fn = [f.name for f in funcs if f.lineno <= n.lineno <= f.end_lineno]
             if not fn or fn[-1] not in POINT_OK:
                 bad.append("%s:%d e.Point - a mouse point is only the input of cursor_ray" % (name, n.lineno))
+
+# 6  a view button has ONE default (VIEW_BTN, read through view_default): no own default elsewhere
+vtree = ast.parse(open(os.path.join(ROOT, "rhino", "session_view.py")).read())
+view_keys = set()
+for n in ast.walk(vtree):
+    if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "VIEW_BTN" for t in n.targets):
+        view_keys = set(e.elts[0].value for e in n.value.elts)
+for path in sorted(glob.glob(os.path.join(ROOT, "rhino", "*.py"))):
+    for c in ast.walk(ast.parse(open(path).read())):
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "opt_get" and len(c.args) == 2 \
+                and isinstance(c.args[0], ast.Constant) and c.args[0].value in view_keys:
+            d = c.args[1]
+            if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "view_default"):
+                bad.append("%s:%d opt_get(%r, ...) - a view button's default is view_default()" % (
+                    os.path.basename(path), c.lineno, c.args[0].value))
 
 for b in bad: print("  [FAIL]", b)
 print("rules: %d broken" % len(bad))

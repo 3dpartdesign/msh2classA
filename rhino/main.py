@@ -59,6 +59,7 @@ def main():
         print("*  (scan/mesh tools: the panel buttons; Help = every option)")
         print("*" * 64)
         session.surface_report()
+        session.update_old()                    # patches of an older version: one question
         tool = None
         try:
             while True:

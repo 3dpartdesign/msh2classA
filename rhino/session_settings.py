@@ -12,11 +12,11 @@
 # Names say what they do; abbreviations: Srf surface, Msh mesh, Pt(s) point(s),
 # Cont continuity, Pct percent, Len length, Opt option.
 OPT_LISTS = [
-    ("DefaultCont", "cont", ["G0Pos", "G1Tan", "G2Curv"], ["G0", "G1", "G2"], "G2"),
+    ("SrfContN", "cont", ["G0Pos", "G1Tan", "G2Curv"], ["G0", "G1", "G2"], "G2"),
+    ("EdgContUV", "corner_uv", ["G0", "G1", "G2"], ["G0", "G1", "G2"], "G0"),     # next to it: the same G, in the surface
     ("FitSrfTo", "fit", ["WholeMesh", "TempPts", "NoScan"], ["Mesh", "Points", "NoScan"], "Mesh"),
     ("SrfSplit", "spans", ["OneSrf", "AutoSplit"], ["Single", "Auto"], "Single"),
     ("MirrorPlane", "mirror", ["Off", "XZ", "YZ", "XY"], ["Off", "XZ", "YZ", "XY"], "Off"),
-    ("CornerFlow", "flow", ["KinkOK", "Smooth"], ["Kink", "Smooth"], "Kink"),
 ]
 OPT_TOGGLES = [   # (name, sticky key, default)
     ("SeamLabels", "labels", True),
@@ -88,9 +88,9 @@ class SettingsMixin(object):
 
     def s_snap(self): return opt_get("snap", 3.0)
 
-    def s_legend(self): return bool(opt_get("legend", True))
+    def s_legend(self): return bool(opt_get("legend", view_default("legend")))
 
-    def s_showcv(self): return bool(opt_get("showcv", False))
+    def s_showcv(self): return bool(opt_get("showcv", view_default("showcv")))
 
     def pick_px(self, vp):
         """Catch radius as % of the view: same on screen at any zoom, so
@@ -105,9 +105,16 @@ class SettingsMixin(object):
 
     def s_cont(self): return opt_get("cont", "G2")
 
-    def s_flow(self): return opt_get("flow", "Kink")
+    def s_corneruv(self):
+        """EdgContUV for every new corner (its UV bubble can change it): how the outline goes on across
+        a neighbour's corner IN THE SURFACE - 0 may kink, 1 same direction, 2 same bend. N is the seam's G.
+        (An older CornerFlow=Smooth counts as G2.)"""
+        v = opt_get("corner_uv", None)
+        if v is None:
+            v = "G2" if opt_get("flow", "Kink") == "Smooth" else "G0"
+        return {"G0": 0, "G1": 1, "G2": 2}.get(v, 0)
 
-    def s_labels(self): return bool(opt_get("labels", True))
+    def s_labels(self): return bool(opt_get("labels", view_default("labels")))
 
     def s_mirror(self): return opt_get("mirror", "Off")
 

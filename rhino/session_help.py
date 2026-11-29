@@ -31,13 +31,12 @@ msh2classA - how it works
              msh2classA patches: everything (their G levels are stored).
              other single-span surfaces (up to 8x8 CV, untrimmed, not
                rational): new patches match them, a neighbour's buttons
-               may move their CVs; no stored G levels: GlobalMatch leaves
+               may move their CVs; no stored G levels: RestoreAllUVN leaves
                their seams.
              trimmed / several spans / rational / over 8 CV (e.g. 20x20):
                never changed, only their EDGES are used - a bad edge gives
-               a bad seam. Untrimmed ones: button Rebuild on it (or
-               RebuildAll) = one clean 6x6 CV patch on it, then it takes
-               part.
+               a bad seam. Untrimmed ones: button Rebuild on it = one
+               clean 6x6 CV patch on it, then it takes part.
            Keep surfaces out: HIDE their layer before msh2classA. LOCKED:
            only their edges are used, never changed.
   SWEEP    (option Sweep=On) where the scan/mesh has a hole (a window,
@@ -57,8 +56,12 @@ msh2classA - how it works
            the Sweep shape where not; TempPts = through your points, the
            Sweep shape elsewhere; NoScan = the Sweep shape (like Sweep1).
            FreeEdgeEdt can redraw a made side afterwards.
-  SIDE BUBBLES  Click: G0 -> G1 -> G2.  On a surface edge = continuity
-           to it. On the scan/mesh = rows RESERVED for a future neighbour.
+  SIDE BUBBLES  'SrfCont G2' (as the option SrfContN). Click: G0 -> G1 -> G2.
+           On a surface edge = continuity to it. 'SrfCont G2 later' on the
+           scan/mesh = rows RESERVED for a future neighbour.
+  CORNER BUBBLES  '1 EdgCont G0' ON a corner where the outline goes on into
+           a neighbour's (as the option EdgContUV); the other corners are
+           plain points. The number is the corner's (corner 1 = first click).
            Rows across the patch: G0/curve 1, G1 2, G2 3; CV count =
            sum of the two opposite sides (centre label shows the size).
            Bubble on an EDGE side: G0 -> G1 -> G2 -> G2>G0 -> G1>G0.
@@ -129,7 +132,20 @@ msh2classA - how it works
   ORDER    Build flat / gently curved patches first, fillets G2 to them.
            A strip = ONE patch with SrfSplit=AutoSplit.
 options
-  DefaultCont    G0Pos / G1Tan / G2Curv: default for every new side.
+  SrfContN       G0Pos / G1Tan / G2Curv: default for every new side - the
+                 continuity ACROSS the seam to the neighbour (N: the surface
+                 itself). A side bubble changes one side.
+  EdgContUV      G0 / G1 / G2: default for every corner that sits on the END
+                 of a neighbour's edge (the outline of the two patches goes
+                 on there): how, IN THE SURFACE (UV) - G0 the new side may
+                 leave at any angle (a kink in the outline seen from above),
+                 G1 it goes on in the same direction, G2 it also bends the
+                 same way. The N part of the outline is the seam's G
+                 (SrfContN / the side bubble), so G2UV needs a G2 seam. A
+                 teal '1 EdgCont G1' bubble ON the corner changes just that one
+                 (click: G0 -> G1 -> G2). Narrow patches (fillets) keep their
+                 rows straight across anyway; at the mirror plane the
+                 outline is always square to it (the mirror rows).
   FitSrfTo       WholeMesh = fit the whole scan/mesh under the patch
                  TempPts = click points the patch must follow (e.g. to
                            bridge a recess); the rest is as smooth as the
@@ -149,11 +165,6 @@ options
   HintTolPct     SideLenHint only: allowed deviation in % of the side /
                  patch size (default 0.2 %), so the size advice depends on
                  the SHAPE, not on how big it is.
-  CornerFlow     where a corner sits on the END of a neighbour's edge:
-                 KinkOK = the new side may leave at any angle (kink in
-                 the outline is allowed, the seam is still G1/G2)
-                 Smooth = the new side continues the neighbour's outline
-                 edge with the seam's G1/G2 (no kink in the outline)
   MirrorPlane    Off / XZ (y=0) / YZ (x=0) / XY (z=0). A pink "mirror"
                  dot shows when the cursor is within snap distance. Sides within
   MirrorSnapDist of the plane snap onto it. The mirror is matched like
@@ -291,6 +302,14 @@ options
                  LoadMeshes of the same files): per scan/mesh the 4x4
                  rotation+move of its block, the units, the SHA-256 of the
                  file and what Center / Floor set (MeshSetup brings it back).
+                 Only the SCAN/MESHES move - the patches stay: they are one
+                 model with one mirror plane (front and rear fit together).
+                 In the rear setup the front patches may stand off the front
+                 scan/mesh: that is the car's own crookedness, not an error.
+                 Each patch remembers the setup it was made in; PullN and
+                 ToDevUV (they fit TO the scan/mesh) ask first on a patch of
+                 another setup. MatchUVN, RestoreAllUVN, Rebuild and the other
+                 buttons use only the patches: they work on all of them.
     MeshMirror   mirrored copies of the visible scans/meshes as blue points,
                  drawn only (again = off)
     LoadPhotos   front / rear / side / top photos (PNG, JPEG) as picture
@@ -362,17 +381,32 @@ options
   NPatch   Click the corners round the hole (corners between are found
            along free edges; a side may be part of an edge). Right click =
            build: one clean 6x6 span, trimmed.
-           Neighbours with a whole edge on it come to it (DefaultCont).
-  GlobalMatch  Seams below their stored level (e.g. after hand edits)
-           are brought back; the patch with most broken seams stays.
-  RebuildAll  Every surface near the scan/mesh that can not take part
-           (several spans, rational, over 8 CV - e.g. 20x20 from another
-           program; not trimmed) -> one clean 6x6 CV patch on it, like the
-           Rebuild button on one: corners exact, edges close, the deviation
-           is printed (warned above MeshTol). One UndoSrfEdit = all back.
+           Neighbours with a whole edge on it come to it (SrfContN).
+  RestoreAllUVN  (was GlobalMatch) After you edited CVs by hand: on ALL
+           patches the seams go back to the G they were built with (the
+           patches got their G0/G1/G2 when they were built - this only
+           brings that order back). It does NOT place rough patches on the
+           scan/mesh (PullN does) and leaves surfaces not made here as they
+           are. Seams below their stored level are brought back; the
+           patch with most broken seams stays and
+           its neighbours come to it, moving only their continuity rows.
+           Rows at a seam to a patch that does not move now are kept, and
+           a step that would make ANY seam worse (or fold a CV net) is
+           shortened or not written at all - a good seam is never spoiled
+           for another one. Up to 3 rounds; what is left is named with the
+           reason on the command line (e.g. a 6x6 patch with G2 on two
+           sides at one corner: their rows cross there).
+  OLDER PATCHES  Patches made with an OLDER msh2classA work, but some data
+           of this version is missing (the G to keep at their seams, the
+           setup they were made in) - so RestoreAllUVN leaves their seams
+           and PullN does not warn on them. The start of a run asks ONCE
+           whether to bring them up to date: the data is written from what
+           they are NOW (the G their seams have, the active setup); their
+           shape is not changed. No need to delete them and start again -
+           draw one again only to get the new rules (e.g. EdgContUV).
   ForceMirror  Every patch the mirror plane runs across is cut at it (the
            bigger part stays, no trim); one trimmed at the mirror is rebuilt
-           untrimmed. Its side on the plane gets DefaultCont (G2 / G1 / G0).
+           untrimmed. Its side on the plane gets SrfContN (G2 / G1 / G0).
            TempPoints on the other side are dropped. One UndoSrfEdit.
   Labels   On/off: CV-count and continuity bubbles of finished patches.
   UndoPt / ClearPts / UndoSrf / UndoSrfEdit
@@ -381,7 +415,7 @@ options
                  with SrfSplit=AutoSplit is several surfaces) / last
                  patch-button step (FairN, SmthUVN, EvenUV, StrUV, RelaxUV,
                  ToDevUV, PullN, RstN, MatchUVN, FreeEdgeEdt, Fillet, NPatch,
-                 GlobalMatch, Rebuild, RebuildAll, Del)
+                 RestoreAllUVN, Rebuild, Del)
   Right click with no corners = end msh2classA.  Esc = clear the unfinished patch;
   Esc with nothing started = end msh2classA (finished patches stay in the file).
 ------------------------------------------------------------------"""

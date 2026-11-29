@@ -219,7 +219,7 @@ class BuildMixin(object):
             parts = []
             for k in ends:
                 if sides[k].kind == "edge": lab = SIDE_LV_NAME[self.raw_side_level(k)]
-                elif sides[k].kind == "scan": lab = "scan/mesh, {} later".format(LEVEL_NAME[self.level_for_side(k)])
+                elif sides[k].kind == "scan": lab = "SrfCont {} later".format(LEVEL_NAME[self.level_for_side(k)])
                 else: lab = "curve"
                 parts.append("{}({})".format(self.side_rows(k), lab))
             return " + ".join(parts)
@@ -348,13 +348,14 @@ class BuildMixin(object):
                 # The rows go straight across instead.
                 cn.narrow = a0 < NARROW_RATIO * Lm
                 if cn.narrow:
-                    cn.flow = [True, True]
+                    cn.flow = [2, 2]
                     print("  side {}: narrow patch against its neighbour - rows straight across (no shear)".format(k + 1))
-                if self.s_flow() == "Smooth" and not cn.narrow:
-                    cn.flow = list(s.at_end)
+                if not cn.narrow:
+                    cn.flow = flow_levels(s.at_end, levels[k], [self.corner_uv_want((k + e_) % 4) for e_ in (0, 1)])
                     if any(cn.flow):
-                        print("  CornerFlow=Smooth: side {} continues the neighbour's outline at corner(s) {}".format(
-                            k + 1, ", ".join(str((k + e_) % 4 + 1) for e_ in (0, 1) if cn.flow[e_])))
+                        print("  EdgContUV: side {} goes on in the neighbour's outline at {}".format(k + 1, ", ".join(
+                            "corner {} {}UV".format((k + e_) % 4 + 1, LEVEL_NAME[cn.flow[e_]]) for e_ in (0, 1)
+                            if cn.flow[e_])))
                 prob.conts.append(cn)
                 if levels[k] >= 2:
                     self.curvature_tip(k, s, du, dv, P0, ox)
@@ -454,6 +455,7 @@ class BuildMixin(object):
             try:
                 rs.SetUserText(oid_, "msh2classA_fit", fit_mode)
                 rs.SetUserText(oid_, "msh2classA_side", str(side_))
+                tag_new_patch(oid_)                      # data stamp + the scan/mesh setup it was fitted in
                 if fit_mode == "Points" and fit_pts:      # kept ON the patch: every button uses them, not the scan
                     rs.SetUserText(oid_, PTS_KEY, json.dumps([[round(c, 6) for c in T(q)] for q in fit_pts]))
             except Exception: pass

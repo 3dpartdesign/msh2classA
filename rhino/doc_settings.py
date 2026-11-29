@@ -22,6 +22,23 @@ def side_levels(oid):
         return {}
 
 
+DATA_KEY = "msh2classA_data"          # user text on a patch: "data format;version" it was made with
+DATA_FORMAT = 2                       # 2 = G per side + setup + this stamp (0.1.4); none = older
+
+
+def patch_data_format(oid):
+    """Data format a patch was made with (0: older than the stamp - some data may be missing)."""
+    try:
+        return int((rs.GetUserText(oid, DATA_KEY) or "0").split(";")[0])
+    except Exception:
+        return 0
+
+
+def stamp_patch(oid):
+    try: rs.SetUserText(oid, DATA_KEY, "{};{}".format(DATA_FORMAT, VERSION))
+    except Exception: pass
+
+
 def set_side_level(oid, side, level):
     try:
         d = side_levels(oid); d[int(side)] = int(level)
@@ -139,12 +156,13 @@ def P3(t):
 def col(r, g, b):
     return sd.Color.FromArgb(r, g, b)
 
-C_RED = None; C_BLUE = None; C_HOVER = None; C_PT = None; C_GRAY = None
+C_RED = None; C_BLUE = None; C_HOVER = None; C_PT = None; C_GRAY = None; C_CORNER_UV = None
 
 def init_colors():
-    global C_RED, C_BLUE, C_HOVER, C_PT, C_GRAY
+    global C_RED, C_BLUE, C_HOVER, C_PT, C_GRAY, C_CORNER_UV
     C_RED = col(235, 0, 190); C_BLUE = col(30, 60, 230)   # PINK / BLUE directions (red = hint)
     C_HOVER = col(255, 200, 0); C_PT = col(0, 170, 0); C_GRAY = col(90, 90, 90)
+    C_CORNER_UV = col(0, 130, 140)                        # teal: the EdgContUV bubbles (not a side colour)
 
 class UserAbort(Exception):
     """Esc pressed during a long wait."""

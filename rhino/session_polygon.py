@@ -16,7 +16,8 @@ class PolygonMixin(object):
         self.side_g = {}             # side k -> 0/1/2 continuity chosen in its bubble
         self.mirror_sides = []
         self.mirror_axis = None
-        self.bubbles = {}            # side k -> Point3d of its clickable bubble
+        self.bubbles = {}            # side k / ("c", corner) -> (Point3d, text) of its clickable bubble
+        self.corner_uv = {}          # corner index -> 0/1/2 chosen in its UV bubble (EdgContUV)
         self.hover_bubble = None
         self.picks = []        # undo stack
         self.sweep_sides = []  # sides made by Sweep (no scan/mesh under them)
@@ -59,6 +60,63 @@ class PolygonMixin(object):
         c = self.cands[pick[0]]
         return c.kind, c
 
+    def corner_uv_spots(self):
+        """{corner: [(side k, end e, seam level)]} - the corners where a side matched
+        to a neighbour with G1 / G2 ends ON THE END of that neighbour's edge: there
+        the outline goes on into the neighbour's and EdgContUV decides how (in the
+        surface). Only with all 4 corners. A corner on the mirror plane has none:
+        the mirror rows keep the outline square to the plane anyway."""
+        out = {}
+        if len(self.corners) < 4:
+            return out
+        for k in range(4):
+            kind, c = self.preview_side(k)
+            lv = self.raw_side_level(k)
+            if kind != "edge" or lv not in (1, 2):
+                continue
+            pick = self.common(self.corners[k], self.corners[(k + 1) % 4])
+            if pick is None:
+                continue
+            ci = pick[0]; dom = self.cands[ci].crv.Domain
+            for e in (0, 1):
+                cn = (k + e) % 4
+                ts = [t for (cj, t) in self.corners[cn]["on"] if cj == ci]
+                if ts and min(abs(ts[0] - dom.T0), abs(ts[0] - dom.T1)) < 1e-4 * max(dom.Length, 1e-12):
+                    out.setdefault(cn, []).append((k, e, lv))
+        return out
+
+    def corner_uv_want(self, ci):
+        """EdgContUV wanted at corner ci (its bubble, else the option) - the build
+        clamps it to the seam's level (flow_levels)."""
+        return self.corner_uv.get(ci, self.s_corneruv())
+
+    def corner_uv_level(self, ci, spots=None):
+        """EdgContUV at corner ci as it will be built: never above its seams' G."""
+        sp = (spots if spots is not None else self.corner_uv_spots()).get(ci)
+        if not sp:
+            return 0
+        return min(self.corner_uv_want(ci), min(lv for (_, _, lv) in sp))
+
+    def corner_text(self, ci, spots=None):
+        """The corner's bubble - ON the corner, with its number (the same words as EdgContUV)."""
+        return u"{} EdgCont {} \u25BC".format(ci + 1, LEVEL_NAME[self.corner_uv_level(ci, spots)])
+
+    def corner_tip(self, ci):
+        sp = self.corner_uv_spots().get(ci) or []
+        top = min(lv for (_, _, lv) in sp) if sp else 0
+        return "outline across the corner (UV): G0 kink / G1 same direction / G2 same bend - up to {} (SrfCont)".format(
+            LEVEL_NAME[top])
+
+    def cycle_corner(self, ci):
+        sp = self.corner_uv_spots().get(ci)
+        if not sp:
+            return
+        top = min(lv for (_, _, lv) in sp)
+        new = (self.corner_uv_level(ci, {ci: sp}) + 1) % (top + 1)
+        self.corner_uv[ci] = new
+        print("  corner {}: outline {}UV across it (in the surface){}".format(
+            ci + 1, LEVEL_NAME[new], "" if top == 2 else " - G2UV needs a G2 seam (the side bubble)"))
+
     def side_rows(self, k):
         """CV rows side k takes across the patch: G0 1, G1 2, G2 3.
         A side on mesh RESERVES rows for its future neighbour (free until then)."""
@@ -84,14 +142,17 @@ class PolygonMixin(object):
         n = sum(self.side_rows(k) for k in ends)
         return max(n, along)
 
-    def side_text(self, k, kind):
+    def side_text(self, k, kind, arrow=True):
+        """The text of side k: in its bubble with the arrow (click = switch); without it
+        where it is only shown (the preview while choosing the edge for the next side)."""
+        a_ = u" \u25BC" if arrow else ""                # the same words as the option SrfContN
         if kind == "edge":
-            return u"{} \u25BC".format(SIDE_LV_NAME[self.raw_side_level(k)])
+            return u"SrfCont {}{}".format(SIDE_LV_NAME[self.raw_side_level(k)], a_)
         if kind == "curve":
-            return "G0 crv"
+            return "SrfCont G0 crv"
         if kind == "mirror":
-            return u"mirror | {} \u25BC".format(LEVEL_NAME[self.level_for_side(k)])
-        return u"scan/mesh | {} later \u25BC".format(LEVEL_NAME[self.level_for_side(k)])
+            return u"mirror SrfCont {}{}".format(LEVEL_NAME[self.level_for_side(k)], a_)
+        return u"SrfCont {} later{}".format(LEVEL_NAME[self.level_for_side(k)], a_)
 
     def bubble_tip(self, k):
         kind, c = self.preview_side(k)
@@ -230,6 +291,8 @@ class PolygonMixin(object):
             _, k, moved, last = e
             if self.corners: self.corners.pop()
             self.shape.pop(k, None)
+            for ci in [c for c in self.corner_uv if c >= len(self.corners)]:
+                self.corner_uv.pop(ci)               # a new corner there starts from EdgContUV again
             self.pend = list(moved) + ([last] if last is not None else [])
 
     def end_side_here(self):
@@ -374,7 +437,7 @@ class PolygonMixin(object):
             self.hover = None
             if res == Rhino.Input.GetResult.CustomMessage:
                 nm = take_pending_tool()
-                if nm and nm.startswith("SRF:"):            # Surfaces group: Fillet / NPatch / GlobalMatch
+                if nm and nm.startswith("SRF:"):            # Surfaces group: Fillet / NPatch / RestoreAllUVN
                     try:
                         self.start_surface_tool(nm[4:])
                     except Exception:
@@ -450,7 +513,9 @@ class PolygonMixin(object):
                 m = xf_tuple(vp)
                 bh = self.bubble_at(m, sx, sy)
                 if bh is not None:
-                    self.cycle_cv(bh[0]); continue
+                    if isinstance(bh[0], tuple): self.cycle_corner(bh[0][1])
+                    else: self.cycle_cv(bh[0])
+                    continue
                 pk, sn = self.pick_px(vp)
                 hits = self.visible_hits(hit_test(self.cands, m, sx, sy, pk, sn), vp)
                 if getattr(self, "match_mode", None) and not self.corners:

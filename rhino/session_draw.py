@@ -208,9 +208,10 @@ class DrawMixin(object):
         return s, why, P3(grid[N // 2][N // 2])
 
     def bubble_at(self, m, sx, sy):
-        for k, bp in self.bubbles.items():
+        """The side / corner bubble under the cursor: its area is the dot drawn (dot_half_width)."""
+        for k, (bp, txt) in self.bubbles.items():
             bx, by = to_screen(m, T(bp))
-            if abs(bx - sx) < 55 and abs(by - sy) < 11:
+            if abs(bx - sx) < dot_half_width(txt) + 4 and abs(by - sy) < 13:
                 return (k, bx, by)
         return None
 
@@ -358,6 +359,7 @@ class DrawMixin(object):
                     a_, b_ = {"on": self.corners[3]["on"]}, {"on": self.corners[0]["on"]}
                     kind = "edge" if (not self.pend and self.common(a_, b_)) else "scan"
                     self.draw_bubble(d, 3, m4, kind)
+                    self.draw_corner_bubbles(d)
                 if self.cur_pt is not None and n < 4 and getattr(self, "hover", None) is None:
                     try:
                         sn_ = self.snap_to_edges(self.cur_pt)
@@ -380,8 +382,10 @@ class DrawMixin(object):
                         d.DrawPoint(p, self.side_color(n - 1))
                 if n == 3 and self.cur_pt is not None:
                     d.DrawLine(self.cur_pt, self.corners[0]["pt"], self.side_color(3), 1)
-            for i, cc in enumerate(self.corners):
-                d.DrawDot(cc["pt"], str(i + 1), col(40, 40, 40), col(255, 255, 255))
+            uv_ = self.corner_uv_spots() if n == 4 else {}
+            for i, cc in enumerate(self.corners):       # a corner: a point - its EdgCont bubble (with its number) on it
+                if i not in uv_:
+                    d.DrawPoint(cc["pt"], Rhino.Display.PointStyle.RoundSimple, 7, col(40, 40, 40))
             if n == 4:
                 cx = sum(c_["pt"].X for c_ in self.corners) / 4.0
                 cy = sum(c_["pt"].Y for c_ in self.corners) / 4.0
@@ -395,9 +399,14 @@ class DrawMixin(object):
                 draw_poly(d, c.pts3, C_HOVER, 2)
                 p = c.crv.PointAt(h["t"])
                 at_end = min(p.DistanceTo(c.crv.PointAtStart), p.DistanceTo(c.crv.PointAtEnd)) < 1e-6 * max(1.0, c.length)
-                txt = "Corner" if at_end else ("Edge" if c.kind == "edge" else "Curve")
+                # what a click does here - the corner's number (the corners have no number dots)
+                txt = "click: corner {} {}".format(n + 1, "here (on the end of the edge)" if at_end else
+                                                  "on this edge" if c.kind == "edge" else "on this curve")
                 if 0 < n < 4 and not self.pend and any(x[0] == h["ci"] for x in self.corners[-1]["on"]):
-                    txt = "side {}: {}".format(n, self.side_text(n - 1, c.kind))
+                    # only a preview (no arrow: nothing to switch here) - the side's bubble comes once it is drawn
+                    txt = ("click: the next side along this edge, {} to its patch (its bubble switches it)".format(
+                        self.side_text(n - 1, c.kind, arrow=False)) if c.kind == "edge" else
+                        "click: the next side along this curve (G0)")
                 d.DrawDot(p, txt, C_HOVER, col(0, 0, 0))
         except Exception:
             pass
@@ -407,7 +416,10 @@ class DrawMixin(object):
         legend in the corner of the view explains them instead."""
         lines = [
             ("msh2classA options (Legend button in the view panel hides this, Help = more)", None),
-            ("DefaultCont = {}".format(self.s_cont()), "continuity for new sides; side bubbles change one side"),
+            ("SrfContN = {}".format(self.s_cont()), "continuity across new seams (N); side bubbles change one side"),
+            ("EdgContUV = {}".format(LEVEL_NAME[self.s_corneruv()]), "outline across a neighbour's corner, in the surface (UV bubbles)"),
+            ("RestoreAllUVN (Surfaces)", "after hand edits of CVs: on ALL patches the neighbours come back to the edited "
+             "ones, seams as they were built - not an auto patcher"),
             ("FitSrfTo = {}".format({"Mesh": "WholeMesh", "Points": "TempPts"}.get(self.s_fit(), self.s_fit())),
              "WholeMesh whole scan/mesh | TempPts clicked points | NoScan edges only"),
             ("SrfSplit = {}".format("AutoSplit" if self.s_spans() == "Auto" else "OneSrf"),
@@ -415,7 +427,6 @@ class DrawMixin(object):
             ("MeshTol = {:g}".format(self.s_tol()), "allowed scan/mesh deviation (also the Deviation colours)"),
             ("HintTolPct = {:g}".format(self.s_tolpct()), "SideLenHint deviation, % of the size"),
             ("MirrorPlane = {}".format(self.s_mirror()), "symmetry plane; sides within MirrorSnapDist snap onto it"),
-            ("CornerFlow = {}".format("Smooth" if self.s_flow() == "Smooth" else "KinkOK"), "at a neighbour's corner: new side may kink / continues its outline"),
             ("SideLenHint = {}".format("Yes" if self.s_sidehint() else "No"),
              "green sure / yellow near limit / red end side at dot" if self.follows_scan()
              else "off with FitSrfTo={} (the patch does not follow the scan/mesh)".format(
@@ -461,20 +472,33 @@ class DrawMixin(object):
     def draw_bubble(self, d, k, pt, kind):
         if kind == "scan" and self.is_mirror_side(k):
             kind = "mirror"
+        self.click_dot(d, k, pt, self.side_text(k, kind), self.side_color(k), lambda: self.bubble_tip(k))
+
+    def click_dot(self, d, key, pt, txt, bg, tip):
+        """THE clickable dot of the patch drawing (side and corner bubbles):
+        drawn, its tip shown under it when the mouse is on it, and registered
+        for bubble_at with its text (the click area = the dot)."""
         hb = getattr(self, "hover_bubble", None)
-        txt = self.side_text(k, kind)
-        if hb is not None and hb[0] == k:
+        if hb is not None and hb[0] == key:
             d.DrawDot(pt, txt, C_HOVER, col(0, 0, 0))
             try:
-                d.DrawDot(float(hb[1]), float(hb[2] + 24), self.bubble_tip(k), col(255, 255, 225), col(0, 0, 0))
+                d.DrawDot(float(hb[1]), float(hb[2] + 24), tip(), col(255, 255, 225), col(0, 0, 0))
             except Exception:
                 try:
-                    d.Draw2dText(self.bubble_tip(k), col(0, 0, 0), rg.Point2d(hb[1], hb[2] + 24), True, 13)
+                    d.Draw2dText(tip(), col(0, 0, 0), rg.Point2d(hb[1], hb[2] + 24), True, 13)
                 except Exception:
                     pass
         else:
-            d.DrawDot(pt, txt, self.side_color(k), col(255, 255, 255))
-        self.bubbles[k] = pt
+            d.DrawDot(pt, txt, bg, col(255, 255, 255))
+        self.bubbles[key] = (pt, txt)
+
+    def draw_corner_bubbles(self, d):
+        """EdgContUV bubbles: ON each corner where the outline goes on into a
+        neighbour's (they replace the corner's point there; the number is in them)."""
+        spots = self.corner_uv_spots()
+        for ci in sorted(spots):
+            self.click_dot(d, ("c", ci), self.corners[ci]["pt"], self.corner_text(ci, spots), C_CORNER_UV,
+                           lambda ci=ci: self.corner_tip(ci))
 
     def draw_side(self, d, k, a, b):
         pick = None if self.shape.get(k) else self.common(a, b)

@@ -27,7 +27,7 @@ from .vectors import fl, median, percentile, v_add, v_cross, v_dist, v_dot, v_le
 from .bspline import BDir
 from .evaluate import srf_derivs, srf_point
 from .curve_fit import curve_fit_deviation
-from .patch_fit import (LEVEL_NAME, SIDE_LV_NAME, SIDE_MAP, Cont, FitProblem, coons_point, fit_to_function,
+from .patch_fit import (LEVEL_NAME, SIDE_LV_NAME, SIDE_MAP, Cont, FitProblem, coons_point, fit_to_function, flow_levels,
                         normal_curv_neighbour, run_fit)
 from .smoothing import NARROW_RATIO, SPatch, _closest_on_side
 
@@ -100,13 +100,16 @@ class PatchBuilder(object):
     patch corner / edge go onto it; model_mm: mm per model unit."""
 
     def __init__(self, mesh, patches=(), cont=2, tol=None, snap=None, model_mm=1.0,
-                 corner_flow=False, log=print):
+                 corner_flow=False, log=print, corner_uv=None):
         self.mesh = mesh
         self.patches = list(patches)
         self.cont = int(cont)
         self.mm = 1.0 / float(model_mm)               # model units per mm
         self.tol = tol if tol is not None else 0.5 * self.mm
         self.snap = snap if snap is not None else max(2.0 * self.tol, 1e-6)
+        # EdgContUV (flow_levels): 0..2 for every corner, or {corner index: 0..2}; the old
+        # corner_flow=True is G2UV (as the seam allows)
+        self.corner_uv = corner_uv if corner_uv is not None else (2 if corner_flow else 0)
         self.corner_flow = corner_flow
         self.log = log
         self.sp = [p.spatch() for p in self.patches]
@@ -407,10 +410,12 @@ class PatchBuilder(object):
                 cn = Cont(k, levels[k], samples, a0)
                 cn.narrow = a0 < NARROW_RATIO * Lm
                 if cn.narrow:
-                    cn.flow = [True, True]
+                    cn.flow = [2, 2]
                     say("  side {}: narrow patch against its neighbour - rows straight across".format(k + 1))
-                elif self.corner_flow:
-                    cn.flow = list(s.at_end)
+                else:
+                    cu = self.corner_uv
+                    want = [cu.get((k + e_) % 4, 0) for e_ in (0, 1)] if isinstance(cu, dict) else cu
+                    cn.flow = flow_levels(s.at_end, levels[k], want)
                 prob.conts.append(cn)
 
         nsu = max(14, 3 * du.n + 6); nsv = max(14, 3 * dv.n + 6)

@@ -127,10 +127,6 @@ def _set_photo_state(obj, st_):
     sc.doc.Objects.ModifyAttributes(o, a, True)
 
 
-def photo_role(obj):
-    return obj.Attributes.GetUserString(PHOTO_ROLE_KEY) or "Front"
-
-
 def photo_hit(gp, photos):
     """The click on a photo (its plane, inside the picture) -> (world point,
     photo object) or None. The scans/meshes in front of a photo do not hide it:
@@ -300,7 +296,7 @@ def _pick_photo_points(photos, drw, prompt, need, most=99, one_photo=None, extra
         gp.AcceptNothing(True)
         o_undo = gp.AddOption("UndoPt") if pts else -99
         gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-        res = scan_get(gp)
+        res = click_get(gp)
         if res == Rhino.Input.GetResult.Cancel: return None
         if res == Rhino.Input.GetResult.Option:
             if gp.Option().Index == o_undo and pts:
@@ -448,7 +444,7 @@ def _pairs_session(photos, insts, drw, photo_first, title):
         o_undo = gp.AddOption("UndoPair")
         o_scl = gp.AddOptionToggle("Scale", ric.OptionToggle(st["scale"], "Off", "On"))
         gp.PermitOrthoSnap(False); gp.PermitElevatorMode(0)
-        res = scan_get(gp)
+        res = click_get(gp)
         if res == Rhino.Input.GetResult.Cancel: return None
         if res == Rhino.Input.GetResult.Nothing:
             if pairs: return ph, pairs, st["scale"]

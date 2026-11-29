@@ -15,6 +15,15 @@ VIEW_BTN = (("legend", "Legend", False), ("showcv", "CV pts", False), ("zebra", 
             ("labels", "Labels", True))      # = SeamLabels: the CV-count and continuity bubbles of the patches
 
 
+def view_default(key):
+    """THE default of a view button (VIEW_BTN) - the drawing and the button read
+    this one (a second default made Legend show at the start while its button
+    said off: two clicks to hide it)."""
+    for (k, _, d) in VIEW_BTN:
+        if k == key: return d
+    return False
+
+
 def analysis_modes():
     """Rhino's built-in Zebra and EMap analysis modes (None if not found)."""
     out = {}
@@ -35,8 +44,7 @@ class ViewMixin(object):
             return bool(getattr(self, "mirror_view", False))
         if key in ("zebra", "emap"):
             return self.__dict__.setdefault("analysis_state", {}).get(key, False)
-        dflt = dict((k, d) for (k, _, d) in VIEW_BTN)[key]
-        return bool(opt_get(key, dflt))
+        return bool(opt_get(key, view_default(key)))
 
     view_hot = None            # key of the view button under the mouse
     cur_pt = None              # scan point under the mouse (None = off the scan)

@@ -1,5 +1,69 @@
 # Changes
 
+## 0.1.4-alpha - 2026-11-29
+
+In short (Rhino; details below):
+- **G0 / G1 / G2 everywhere you choose a joint**: every side of a patch (**SrfContN**, was DefaultCont) and now
+  also every corner that sits on the end of a neighbour's edge (**EdgContUV**, new). The corner joint decides only
+  the U/V flow of the CVs along the edge; N (the surface) is decided by the side, as in PullN.
+- **Setups and patches**: patches stay where they are when you switch the scan/mesh setup (front / rear of the
+  same car); PullN and ToDevUV ask before they pull a patch of another setup to this scan/mesh.
+- **RestoreAllUVN** (was GlobalMatch): puts the seams of many patches back to their G levels in one go and says
+  which patches it left alone and why.
+- Cleaner screen: the corner numbers are IN the bubbles ("1 EdgCont G0 ▼"), no grey numbers on top; the yellow
+  hover label says in plain words what a click does; Legend works with one click.
+- **UpdateOld and RebuildAll removed**: older patches get ONE question at the start of a run. The per-surface
+  `Rebuild` button stays.
+- New `press/` folder: logos, banners and the press kit.
+
+### Rhino - continuity
+- **EdgContUV** (new option and corner bubbles): a corner that sits on the END of a neighbour's edge gets G0, G1
+  or G2 along that edge (default G0 = as before, a corner may have a kink there). G1 keeps the CV rows along the
+  edge in line with the neighbour's, G2 also keeps their spacing (curvature). The CVs of a patch edge stay shared
+  with its neighbour, so no trims. One function for it in the core (`flow_levels`), used by every build. Checked on
+  a real core build: G0 17.9° kink, G1 0.002°, G2 0.012° with matched curvature.
+- **SrfContN** (was DefaultCont): G0Pos / G1Tan / G2Curv - the default for every new side. Side bubbles
+  "SrfCont G2 ▼", "SrfCont G2 later ▼" and "mirror SrfCont G2 ▼". Older settings files are read: the old
+  CornerUV "Smooth" becomes G2.
+- Words: no more Kink / Smooth, only G0 / G1 / G2.
+
+### Rhino - setups and patches
+- Every new patch remembers the setup it was made on (`msh2classA_setup`) and the data format
+  (`msh2classA_data`). Switching the setup no longer leaves patches of the other setup hanging in the air or
+  pulls them to the wrong scan/mesh: the leash and the deviation skip them; PullN and ToDevUV ask first.
+- Neighbours of a patch on another setup move only their seam rows (checked in a core test with true G1 / G2
+  seams).
+- **Older patches** (no data stamp): at the start of a run msh2classA asks ONCE whether to bring them up to date.
+  Nothing is broken if you say no - they are ordinary NURBS; you are asked again at the next run.
+
+### Rhino - screen
+- Corner bubbles sit ON the corners and carry the corner number; the grey corner numbers are gone.
+- One drawing function for every clickable bubble (`click_dot`), the click area always as wide as the bubble.
+- The yellow hover label has no ▼ (it is not a button) and says what the click does: "click: corner N here (on
+  the end of the edge)", "on this edge", "on this curve", "click: the next side along this edge, SrfCont G2 to its
+  patch".
+- **Legend needed two clicks** (two different defaults): every view button now takes its default from one place
+  (`view_default`), checked by `tests/test_rules.py` (rule 6).
+
+### Rhino - surfaces group
+- Buttons: Fillet, NPatch, **RestoreAllUVN**, ForceMirror.
+- RestoreAllUVN lists every patch it refused, with the reason.
+- **Removed: UpdateOld, RebuildAll** (the start-of-run question and the per-surface `Rebuild` do their job).
+
+### Code
+- Dead code removed: `ray_on_scans`, `_MIRROR_HIDE`, the `scan_get` alias, `_all_ids`, `photo_role`,
+  `ITER_SLIDE`, the unused setup `identity`. A second pass found nothing more.
+- New tests: `test_update_old`, `test_setup_patches`, `test_view_defaults`, `test_hover_label`,
+  `test_corner_uv`, `test_global_match`, `test_neighbours` (list in `tests/README.md`).
+
+### Not tested in real Rhino yet
+- EdgContUV G1 / G2 on a real car (tested on core builds and the fake Rhino only).
+- A patch seam on TempPts that came out G1 instead of G2 in one test of the user is **not solved yet** (waiting
+  for the log line).
+
+### Blender / FreeCAD
+- Version numbers only; still ⚠️ experimental, not tested yet.
+
 ## 0.1.3-alpha - 2026-11-28
 
 In short (Rhino; details below):

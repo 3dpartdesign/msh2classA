@@ -697,7 +697,6 @@ def _row_targets(p, lo, hi, gaps, dev=None, step=0.5):
     return [par_at(x) for x in pos]
 
 
-ITER_SLIDE = 5
 
 
 def _profile_peaks(prof, lo_s, hi_s):

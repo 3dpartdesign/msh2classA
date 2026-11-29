@@ -1,4 +1,4 @@
-"""Rebuild / RebuildAll: a surface that can not take part (several spans, rational, over 8 CV - e.g. 20x20
+"""Rebuild: a surface that can not take part (several spans, rational, over 8 CV - e.g. 20x20
 from another program; not trimmed) -> one clean 6x6 CV patch on it, the same object, deviation printed,
 UndoSrfEdit = back. Trimmed ones and NPatches are left. Buttons: Rebuild + Del only on those.
     python tests/test_rebuild.py"""
@@ -109,17 +109,13 @@ s.undo_smooth() if hasattr(s, "undo_smooth") else None
 chk("UndoSrfEdit: the old 20x20 surface is back", A.Geometry.UnderlyingSurface().Points.CountU == 20)
 
 out = io.StringIO()
-with contextlib.redirect_stdout(out): s.rebuild_all()
+with contextlib.redirect_stdout(out): s.rebuild_one(B.Id)
 txt = out.getvalue(); print(txt.strip())
-chk("RebuildAll: both untrimmed 20x20 surfaces, not the trimmed one / NPatch / the 6x6",
-    A.Geometry.UnderlyingSurface().Points.CountU == 6 and B.Geometry.UnderlyingSurface().Points.CountU == 6
-    and C.Geometry.UnderlyingSurface().Points.CountU == 20 and N.Geometry.UnderlyingSurface().Points.CountU == 20
-    and "2 surface(s) rebuilt" in txt)
-chk("... the rippled one warned (6x6 can not carry it)", txt.count("MORE than MeshTol") == 1)
-chk("... ONE undo step for all", len(s.smooth_undo) == 1 and len(s.smooth_undo[0]) == 2)
+chk("a rippled 20x20 one: rebuilt, warned (6x6 can not carry it)", B.Geometry.UnderlyingSurface().Points.CountU == 6
+    and "MORE than MeshTol" in txt)
 s.undo_smooth()
-chk("UndoSrfEdit: all back", A.Geometry.UnderlyingSurface().Points.CountU == 20 and
-    B.Geometry.UnderlyingSurface().Points.CountU == 20)
-chk("RebuildAll is a Surfaces button", ("RebuildAll", "RebuildAll") in ns["SURFACE_TOOLS"])
+chk("... UndoSrfEdit: back", B.Geometry.UnderlyingSurface().Points.CountU == 20)
+chk("no RebuildAll any more (one at a time: you see what you rebuild)", "RebuildAll" not in str(ns["SURFACE_TOOLS"])
+    and "rebuild_all" not in open(os.path.join(fr.REPO, "dist", "rhino", "msh2classA.py")).read())
 print("ALL OK" if not fails else "%d FAILED" % len(fails))
 sys.exit(1 if fails else 0)

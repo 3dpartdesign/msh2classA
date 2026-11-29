@@ -166,7 +166,3 @@ def make_setup(scans, units="mm", hashes=None):
             pass
         st[mesh_name(path)] = rec
     return st
-
-
-def identity():
-    return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]

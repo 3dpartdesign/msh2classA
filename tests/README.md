@@ -50,12 +50,19 @@ setup file). Takes about 20 minutes.
     python tests/test_click.py        # the one cursor ray: in front of / behind the click plane, parallel view, beside
     python tests/test_under.py        # the scan/mesh only straight under a patch point - never the rim of a hole
     python tests/test_mirror_side.py  # the mirror side stays on its curve, the CV net does not fold
-    python tests/test_rebuild.py      # Rebuild / RebuildAll: 20x20 CV -> 6x6, deviation, undo, buttons
+    python tests/test_rebuild.py      # Rebuild: 20x20 CV -> 6x6, deviation, undo, buttons
     python tests/test_tip.py          # the bubble at the cursor in MeshAlign: text, colour, at once
     python tests/test_align_ask.py    # MeshAlign asks with many visible, never hides one itself
     python tests/test_layers.py       # no patch on a scan/mesh or photo layer, LoadPhotos keeps the current layer
     python tests/test_report.py       # the list of the surfaces that take part
     python tests/test_match_ui.py     # MatchUVN: only its bubble on the seam, the whole bubble takes the click
     python tests/test_hint_mode.py    # SideLenHint only with FitSrfTo=WholeMesh
+    python tests/test_setup_patches.py  # patches remember their scan/mesh setup; PullN / ToDevUV ask in another one
+    python tests/test_neighbours.py   # a neighbour moves only its rows at the seam (G1 2, G2 3), never to the scan/mesh
+    python tests/test_corner_uv.py    # EdgContUV: outline G0/G1/G2 across a corner (real build), the corner bubbles
+    python tests/test_global_match.py # RestoreAllUVN names the patch it could not do, and why
+    python tests/test_update_old.py   # patches of an older version: one question at the start, data only
+    python tests/test_view_defaults.py  # Legend / CV pts / Labels: drawn = their button, one click
+    python tests/test_hover_label.py  # the yellow preview says what a click does (no arrow)
     python tests/test_entry.py        # the start (panel, Draw patches / Back to the patches)
     python tests/test_sweep.py        # Sweep sides

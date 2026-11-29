@@ -58,15 +58,27 @@ class Session(SettingsMixin, ScanMixin, PolygonMixin, DrawMixin, BuildMixin, Smo
         if other:
             print("  [NOTE] {} surface(s) NOT built by msh2classA take part fully (layer: {}) - new patches match them "
                   "and the buttons of a neighbour may move their CVs (UndoSrfEdit brings them back). They have no "
-                  "stored G levels: GlobalMatch leaves their seams as they are".format(len(other), lays(other)))
+                  "stored G levels: RestoreAllUVN leaves their seams as they are".format(len(other), lays(other)))
         if fixed:
             print("  [NOTE] {} surface(s) can not be changed (trimmed, several spans, rational or over 8 CV per "
                   "direction; layer: {}) - only their EDGES are used: new patches match them as they are, a bad "
-                  "edge gives a bad seam. Rebuild (button on it) / RebuildAll (Surfaces) makes untrimmed ones clean "
-                  "{}x{} CV patches that take part".format(len(fixed), lays(fixed), REBUILD_CV, REBUILD_CV))
+                  "edge gives a bad seam. Rebuild (button on it) makes an untrimmed one a clean "
+                  "{}x{} CV patch that takes part".format(len(fixed), lays(fixed), REBUILD_CV, REBUILD_CV))
         if other or fixed:
             print("  To keep surfaces out: HIDE their layer before msh2classA (LOCK it: only their edges are used, "
                   "never changed)")
+        act = active_setup()
+        by = {}
+        for oid in mine + other:
+            k = patch_setup(oid)
+            if k: by[k] = by.get(k, 0) + 1
+        if act or by:
+            away = sum(n for k, n in by.items() if k != act)
+            print("  Scan/mesh setup now: '{}'{}{}".format(act or "-", " | patches made in: " + ", ".join(
+                "'{}' {}".format(k, by[k]) for k in sorted(by)) if by else "",
+                " - {} made in another setup: PullN / ToDevUV ask first there (the scan/mesh under them lies "
+                "elsewhere); MatchUVN, RestoreAllUVN, Rebuild and the other buttons work on all".format(away)
+                if away else ""))
 
     def refresh(self):
         self.cands = collect_candidates(self.mesh)

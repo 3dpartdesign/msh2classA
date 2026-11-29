@@ -12,7 +12,7 @@
 #   row 1  the CV net (UV, shape stays)     EvenUV  StrUV  RelaxUV
 #   row 2  the shape (N, net stays)         PullN   FairN  SmthUVN (both at once)  RstN
 #   row 3  special                          ToDevUV MatchUVN FreeEdgeEdt Del
-#   (Fillet, NPatch, GlobalMatch: the Surfaces group of the view panel - they work on many patches)
+#   (Fillet, NPatch, RestoreAllUVN: the Surfaces group of the view panel - they work on many patches)
 SRF_ROWS = ((("even", "EvenUV"), ("straight", "StrUV"), ("relax", "RelaxUV")),
             (("pull", "PullN"), ("fair", "FairN"), ("smooth", "SmthUVN"), ("reset", "RstN")),
             (("todev", "ToDevUV"), ("match", "MatchUVN"), ("edge", "FreeEdgeEdt"), ("del", "Del")))
@@ -20,7 +20,7 @@ SRF_ROWS = ((("even", "EvenUV"), ("straight", "StrUV"), ("relax", "RelaxUV")),
 
 # a surface that can not take part (several spans, rational, over 8 CV; untrimmed): only these
 SRF_ROWS_REBUILD = ((("rebuild", "Rebuild"), ("del", "Del")),)
-REBUILD_CV = 6                   # Rebuild / RebuildAll: CV per direction of the clean patch
+REBUILD_CV = 6                   # Rebuild: CV per direction of the clean patch
 
 
 def dot_half_width(text):
@@ -243,6 +243,8 @@ class SmoothMixin(object):
         if mode == "reset":
             return self.reset_patch(oid)
         tag = {"smooth": "[SmthUVN]", "fair": "[FairN]", "pull": "[PullN]"}[mode]
+        if mode == "pull" and not self.setup_check(oid, tag):
+            return
         got = self.load_patches(oid, tag)
         if got is None: return
         A, sp, freeze, ox, tol = got
@@ -274,6 +276,9 @@ class SmoothMixin(object):
                 free_keys = set()                         # NoScan patches: no scan leash
                 if mode == "pull":
                     free_keys.update(p.key for p in moving if p is not A)
+                # a patch of ANOTHER setup: its scan/mesh lies elsewhere now - measured against it the
+                # leash would hold it (or a neighbour) for nothing
+                free_keys.update(p.key for p in moving if not self.scan_here(p.key))
                 for p in moving:
                     try:
                         if rs.GetUserText(p.key, "msh2classA_fit") == "NoScan" and not (mode == "pull" and p is A):
@@ -320,9 +325,18 @@ class SmoothMixin(object):
             tag, len(nb), "" if alpha == 1.0 else ", step reduced to {:.0%} by the scan/mesh leash".format(alpha)))
         for sm in used:
             print("    seam kept {}".format(LEVEL_NAME.get(sm["level"], "?")))
-        print("    scan/mesh deviation of this patch (max): {} -> {} (MeshTol {})".format(
-            fl(before[A.key]), fl(after[A.key]), fl(self.s_tol())))
+        if self.scan_here(A.key):
+            print("    scan/mesh deviation of this patch (max): {} -> {} (MeshTol {})".format(
+                fl(before[A.key]), fl(after[A.key]), fl(self.s_tol())))
+        else:
+            print("    scan/mesh deviation not measured: the patch was made in the setup '{}' (its scan/mesh lies "
+                  "elsewhere in '{}')".format(patch_setup(A.key), active_setup()))
+        away = [p for p in nb if not self.scan_here(p.key)]
+        if away:
+            print("    {} neighbour(s) of another setup gave way with their continuity rows only - not measured "
+                  "against the scan/mesh here".format(len(away)))
         for p in nb:
+            if p in away: continue
             if after[p.key] > before[p.key] + 1e-4:
                 print("    neighbour gave way: its scan/mesh deviation {} -> {}{}".format(
                     fl(before[p.key]), fl(after[p.key]), "  (pull it too if that is too much)" if after[p.key] > self.s_tol() else ""))
@@ -773,11 +787,44 @@ class SmoothMixin(object):
         for p in em["pts"]:
             d.DrawPoint(p, col(0, 0, 0))
 
+    def scan_here(self, oid):
+        """THE one test: does the scan/mesh under patch oid lie where it was when
+        the patch was made? (same setup, or no setup known). Every scan/mesh
+        measurement of a patch - PullN / ToDevUV ask, the leash, the deviations
+        printed - goes by it."""
+        made = patch_setup(oid); act = active_setup()
+        return not made or not act or made == act
+
+    def setup_check(self, oid, tag):
+        """THE check before a button that fits a patch TO THE SCAN/MESH (PullN,
+        ToDevUV): was the patch made in the setup the scan/meshes are in now?
+        In another setup the scan/mesh under it lies elsewhere (another centre)
+        and the patch would be fitted to the wrong place. Buttons that use only
+        the patches (MatchUVN, RestoreAllUVN, Rebuild, EvenUV ...) never ask.
+        -> True = go on (Yes: the patch then belongs to the active setup)."""
+        if self.scan_here(oid):
+            return True
+        made = patch_setup(oid); act = active_setup()
+        msg = ("{} This patch was made in the scan/mesh setup '{}', but the scan/meshes are in '{}' now: the "
+               "scan/mesh under it lies elsewhere, so the patch would be fitted to the wrong place.\n\n"
+               "Yes = do it anyway (the patch then belongs to '{}')\n"
+               "No = stop - switch to '{}' first (MeshSetup), then {} again").format(
+                   tag, made, act, act, made, tag.strip("[]"))
+        if rs.MessageBox(msg, 4 | 48, "msh2classA - scan/mesh setup") == 6:
+            try: rs.SetUserText(oid, PATCH_SETUP_KEY, act)
+            except Exception: pass
+            print("  {} done in setup '{}' (the patch was made in '{}'): it belongs to '{}' now".format(tag, act, made, act))
+            return True
+        print("  {} not done: switch to the setup '{}' first (Back to the scan/mesh tools -> MeshSetup)".format(tag, made))
+        return False
+
     def layout_patch(self, oid, mode):
         """Even / Straight / ToDev: CVs move along the surface, the shape stays
         (<= 0.3 MeshTol). Rows crossing a seam take the neighbour's matching
         rows along; seams are made exact again (same G as before)."""
         tag = {"even": "[EvenUV]", "straight": "[StrUV]", "relax": "[RelaxUV]", "todev": "[ToDevUV]"}[mode]
+        if mode == "todev" and not self.setup_check(oid, tag):
+            return
         got = self.load_patches(oid, tag)
         if got is None: return
         A, sp, freeze, ox, tol = got
@@ -859,6 +906,7 @@ class SmoothMixin(object):
             why = bad
             alpha *= 0.5
         else:
+            self.write_why = why                 # why nothing was written (RestoreAllUVN says it per patch)
             if quiet:
                 return 0.0
             txt_ = ("nothing changed - " + why + ". A narrow patch (fillet) tied G2 on all its rows cannot be "
@@ -994,7 +1042,7 @@ class SmoothMixin(object):
         return dmax
 
     def rebuild_surface(self, oid):
-        """THE rebuild (Rebuild button and RebuildAll): surface oid -> a clean
+        """THE rebuild (the Rebuild button): surface oid -> a clean
         single-span REBUILD_CV x REBUILD_CV patch on it (rebuild_fit), the same
         object (attributes, layer) - one undo entry. -> (undo entry,
         deviation, deviation on the edges, old CV count) or None."""
@@ -1050,33 +1098,6 @@ class SmoothMixin(object):
         print("[Rebuild] {} -> one clean {}x{} CV patch, {}. It takes part now: MatchUVN brings its seams "
               "to G1 / G2. UndoSrfEdit = back".format(old, REBUILD_CV, REBUILD_CV, self.rebuild_note(dev, dev_e)))
         self.flash("Rebuild: {}x{} CV, off by {}".format(REBUILD_CV, REBUILD_CV, fl(dev)), oid, 6.0)
-
-    def rebuild_all(self):
-        """RebuildAll (Surfaces group): every visible surface near the scan/mesh
-        that can not take part (several spans, rational, over 8 CV; not
-        trimmed) is rebuilt like Rebuild - one UndoSrfEdit for all."""
-        tag = "[RebuildAll]"
-        todo = [sid for (sid, brep, bb, ok) in self.surfs if self.can_rebuild(sid)]
-        if not todo:
-            print(tag + " nothing to rebuild: every surface near the scan/mesh takes part (or is trimmed)"); return
-        busy = show_busy("RebuildAll...")
-        step = []; worst = 0.0
-        try:
-            for k, sid in enumerate(todo):
-                r = self.rebuild_surface(sid)
-                if r is None:
-                    print("  {}: can not be rebuilt".format(k + 1)); continue
-                entry, dev, dev_e, old = r
-                step.append(entry); worst = max(worst, dev)
-                print("  {}: {} -> {}x{} CV, {}".format(k + 1, old, REBUILD_CV, REBUILD_CV, self.rebuild_note(dev, dev_e)))
-        finally:
-            hide_busy(busy)
-        if step:
-            self.smooth_undo.append(step)
-        self.refresh(); sc.doc.Views.Redraw()
-        print(tag + " {} surface(s) rebuilt, worst {} - they take part now (MatchUVN brings their seams to G1 / G2). "
-              "One UndoSrfEdit = all back".format(len(step), fl(worst)))
-        self.flash("RebuildAll: {} surface(s), worst {}".format(len(step), fl(worst)), None, 8.0)
 
     def delete_patch(self, oid):
         """Del: the patch is deleted (UndoSrfEdit brings it back). Its
@@ -1509,6 +1530,7 @@ class SmoothMixin(object):
                 R0, "" if R1 is None else "{:.6g}".format(R1), level, shape, "auto" if auto else "fixed"))
         except Exception:
             pass
+        tag_new_patch(fid, setup=False)                 # its setup came with the neighbour's attributes
         for k_ in (0, 2):
             try: set_side_level(fid, k_, level)
             except Exception: pass
@@ -1710,6 +1732,7 @@ class SmoothMixin(object):
             rs.SetUserText(nid, "msh2classA_fit", "NoScan" if not nscan else "Mesh")
         except Exception:
             pass
+        tag_new_patch(nid, setup=False)                 # its setup came with the neighbour's attributes
         n0 = len(self.smooth_undo)
         self.smooth_undo.append([("added", nid)])
         self.patches.append([nid])
@@ -1821,10 +1844,8 @@ class SmoothMixin(object):
             self.enter_fillet(None)
         elif nm == "NPatch":
             self.enter_npatch(None)
-        elif nm == "GlobalMatch":
+        elif nm == "RestoreAllUVN":
             self.global_match()
-        elif nm == "RebuildAll":
-            self.rebuild_all()
         elif nm == "ForceMirror":
             self.force_mirror()
         sc.doc.Views.Redraw()
@@ -1833,7 +1854,7 @@ class SmoothMixin(object):
         """ForceMirror: every patch the mirror plane runs across is cut at it
         (the bigger part stays; the same surface, no trim); a patch trimmed
         at the mirror is rebuilt untrimmed from its surface. Then its side on
-        the plane gets the mirror continuity of DefaultCont (G2: the 3rd row
+        the plane gets the mirror continuity of SrfContN (G2: the 3rd row
         mirrors smoothly). TempPoints on the wrong side are dropped."""
         tag = "[ForceMirror]"
         ax = MIRROR_AXIS.get(self.s_mirror())
@@ -1924,14 +1945,14 @@ class SmoothMixin(object):
                 " ({} could not be cut)".format(failed) if failed else ""), None, 5.0)
 
     def global_match(self):
-        """GlobalMatch: every seam that is below the level stored for it (it
+        """RestoreAllUVN: every seam that is below the level stored for it (it
         was built / matched with that) - e.g. after hand edits of CVs - is
         brought back. The patch with the most broken seams stays (the edited
         one, usually) and its neighbours come to it, like MatchUVN; up to 3
         rounds. Seams with no stored level are left as they are."""
-        tag = "[GlobalMatch]"
-        n0 = len(self.smooth_undo); fixed = 0; refused = 0
-        busy = show_busy("GlobalMatch...")
+        tag = "[RestoreAllUVN]"
+        n0 = len(self.smooth_undo); fixed = 0; refused = 0; why_not = {}
+        busy = show_busy("RestoreAllUVN...")
         try:
             for rnd in range(3):
                 todo = []
@@ -1967,10 +1988,13 @@ class SmoothMixin(object):
                             want[key] = stored
                     if not want: continue
                     moved, new, txt = match_step(A, allp, want, loose, freeze, self.mirror_spec(ox), {})
+                    self.write_why = ""
                     if moved and self.write_cvs(moved, new, sp, ox, want, quiet=True):
                         fixed += len(want); done_round += 1
+                        why_not.pop(sid, None)
                     else:
                         refused += 1
+                        why_not[sid] = (len(want), self.write_why or txt or "no neighbour could move")
                     self.refresh()
                 if not done_round: break
         finally:
@@ -1981,11 +2005,85 @@ class SmoothMixin(object):
             del self.smooth_undo[n0:]
             self.smooth_undo.append(merged)
         self.refresh(); sc.doc.Views.Redraw()
-        if fixed or refused:
-            self.flash("GlobalMatch: {} seam(s) fixed{}".format(fixed, ", {} refused".format(refused) if refused else ""),
-                       None, 8.0)
+        for sid, (n, why) in why_not.items():          # left: it could not be done WITHOUT spoiling another seam
+            print("  {} not matched: {} - {} seam(s) on it stay below their level: {}. Nothing there was changed "
+                  "(a good seam is never made worse for another one); MatchUVN on it shows the seams".format(
+                      tag, self.patch_name(sid), n, why))
+        if why_not:
+            self.flash("RestoreAllUVN: {} seam(s) fixed, {} patch(es) left - see the command line".format(
+                fixed, len(why_not)), list(why_not)[0], 10.0)
+        elif fixed:
+            self.flash("RestoreAllUVN: {} seam(s) fixed".format(fixed), None, 8.0)
         else:
-            self.flash("GlobalMatch: all seams OK", None, 5.0)
+            self.flash("RestoreAllUVN: all seams OK", None, 5.0)
+
+    def old_patches(self):
+        """msh2classA patches made before the data stamp: -> [(oid, no stored G?, no setup?)]."""
+        act = active_setup(); out = []
+        for (sid, brep, bb, ok) in self.surfs:
+            try: ours = rs.GetUserText(sid, "msh2classA_fit") is not None
+            except Exception: ours = False
+            if not ok or not ours or patch_data_format(sid) >= DATA_FORMAT:
+                continue
+            out.append((sid, not side_levels(sid), bool(act) and not patch_setup(sid)))
+        return out
+
+    def update_old(self):
+        """At the start of a run, when there are msh2classA patches from an older
+        version: ONE question - bring them up to date? They get the data of this
+        version, taken from what they are NOW: the G their seams have (only sides
+        with no stored G), the active setup (if they have none) and the stamp.
+        Their shape is not touched. Then RestoreAllUVN and the setup warnings work
+        on them too. No: asked again at the next run."""
+        tag = "[older patches]"
+        old = self.old_patches()
+        if not old:
+            return
+        act = active_setup()
+        n_g = sum(1 for (_, g, _) in old if g); n_s = sum(1 for (_, _, s_) in old if s_)
+        print("  [NOTE] {} patch(es) from an OLDER msh2classA{}{}. Nothing is broken: they are ordinary NURBS "
+              "patches and every button works on them; no need to delete them. Draw one again only if you want "
+              "it built by the new rules (e.g. EdgContUV at its corners)".format(
+                  len(old), ": {} without a stored G (RestoreAllUVN does not cover their seams)".format(n_g)
+                  if n_g else "", ", {} without a setup (PullN / ToDevUV do not warn on them)".format(n_s)
+                  if n_s else ""))
+        msg = ("{} patch(es) here were made with an OLDER msh2classA. Bring them up to date now?\n\n"
+               "Written from what they are NOW:\n"
+               "- the G their seams have now, as the G to keep ({} without it)\n"
+               "{}- the version stamp\n\nTheir SHAPE is not changed. No = asked again next time.").format(
+                   len(old), n_g, "- the active setup '{}' ({} without one)\n".format(act, n_s) if act else "")
+        if rs.MessageBox(msg, 4 | 32, "msh2classA - older patches") != 6:
+            print("  " + tag + " not updated now (asked again at the next run)"); return
+        sides = 0
+        for (sid, _, _) in old:
+            got = self.load_patches(sid, tag)
+            if got is not None:
+                A, sp, freeze, ox, tol = got
+                have = side_levels(sid)
+                seams, mine = match_seams(A, [v[0] for v in sp.values()], max(tol, 3.0 * self.s_tol()))
+                for (key, sm, B, k, lv) in mine:
+                    now = seam_measure(dict(sm), tol)
+                    if k not in have and now >= 0:
+                        set_side_level(sid, k, min(now, 2)); have[k] = now; sides += 1
+            if act and not patch_setup(sid):
+                try: rs.SetUserText(sid, PATCH_SETUP_KEY, act)
+                except Exception: pass
+            stamp_patch(sid)
+        self.refresh()
+        print("  " + tag + " {} patch(es) brought up to date: {} side(s) got the G they have now{} - shapes "
+              "unchanged. RestoreAllUVN keeps these seams from now on".format(
+                  len(old), sides, ", the setup '{}'".format(act) if act and n_s else ""))
+
+    def patch_name(self, oid):
+        """A patch as the user can find it: its name, else its layer + where it is."""
+        try:
+            o = sc.doc.Objects.FindId(oid)
+            if o.Attributes.Name: return "'{}'".format(o.Attributes.Name)
+            c = o.Geometry.GetBoundingBox(True).Center
+            return "the patch at {:.0f}, {:.0f}, {:.0f} (layer {})".format(c.X, c.Y, c.Z,
+                                                                         sc.doc.Layers[o.Attributes.LayerIndex].FullPath)
+        except Exception:
+            return "a patch"
 
     def draw_fillet_mode(self, d, vp):
         fm = getattr(self, "fillet_mode", None)
